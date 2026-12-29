@@ -194,17 +194,21 @@ def split_songs(pairs, titles=None, seed=0):
     """
     Return {file_id: "train" | "val" | "test"}, about 80/10/10 by pairs, with
     all versions of a song in the same part.
+
+    A song may fill at most a quarter of the validation or test pairs. Songs
+    with more, such as one that is there in eight versions, are used for
+    training, so that no single song decides when training stops or how good
+    the model looks.
     """
     group = group_versions(pairs, titles)
     size = Counter(group[p.file_id] for p in pairs)
     order = sorted(size)
     random.Random(seed).shuffle(order)
-    # A song with very many pairs would fill the small parts on its own.
     target = 0.10 * len(pairs)
     part, filled = {}, {"val": 0, "test": 0}
     for g in order:
         name = min(filled, key=filled.get)
-        if size[g] <= target / 2 and filled[name] + size[g] <= target * 1.1:
+        if size[g] <= target / 4 and filled[name] + size[g] <= target * 1.1:
             part[g] = name
             filled[name] += size[g]
         else:

@@ -194,10 +194,12 @@ def main():
              for name in ("train", "val", "test")}
     print(f"{len(pairs)} pairs. Titles found for {len(titles)} of {len(part)} songs.")
     for name, chosen in split.items():
-        print(f"  {name:5}: {len(chosen):4} pairs from "
-              f"{len({p.file_id for p in chosen})} files")
         if not chosen:
             sys.exit("Not enough songs to split.")
+        songs = Counter(titles.get(p.file_id, p.file_id) for p in chosen)
+        song, count = songs.most_common(1)[0]
+        print(f"  {name:5}: {len(chosen):4} pairs from {len(songs)} songs, "
+              f"at most {100 * count / len(chosen):.0f}% from one ({song})")
     with open(out / "splits.csv", "w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
         writer.writerow(["file_id", "part", "title"])
