@@ -1,0 +1,45 @@
+# Blues_NeSy
+
+Neuro-symbolic AI for blues call-and-response generation (final project).
+
+The datasets, generated MIDI and `venv` are not stored here. They stay on your computer.
+
+| Script | What it does |
+| --- | --- |
+| `blues.py` | Picks MIDI files by artists tagged as blues |
+| `hardcore.py` | Narrows them to specific blues subgenres, one file per song |
+| `extract_call_response_pairs.py` | Cuts songs into call and response pairs |
+
+## The two branches
+
+- **staging**: where you try changes. It is fine if something here is unfinished.
+- **production**: only versions that work.
+
+## Everyday steps
+
+1. Get the latest version: `git switch staging` then `git pull`
+2. Change the files and try them.
+3. Save and upload:
+
+       git add .
+       git commit -m "Say what you changed"
+       git push
+
+4. When staging works, open a pull request on GitHub from `staging` into
+   `production`, wait for the green tick, and choose **Create a merge commit**.
+   Do not delete `staging` afterwards.
+
+The tick only means the scripts start. It does not check the music.
+
+## First-time setup in the existing folder
+
+Open a terminal in `C:\Users\ikenn\Blues_NeSy` and run these once:
+
+    git init -b staging
+    git remote add origin https://github.com/elok9/Blues_NeSy.git
+    git fetch origin
+    git reset origin/staging
+    git restore .gitignore .github README.md requirements.txt
+    git branch -u origin/staging
+
+These leave your scripts and datasets as they are.

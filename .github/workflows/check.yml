@@ -1,0 +1,25 @@
+name: Check scripts
+
+on:
+  push:
+    branches: [staging, production]
+  pull_request:
+    branches: [production]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      # The datasets are not in the repository, so this only checks that the
+      # scripts are valid Python and start with the listed packages.
+      - run: python -m compileall -q *.py
+      - run: python blues.py --help
+      - run: python extract_call_response_pairs.py --help

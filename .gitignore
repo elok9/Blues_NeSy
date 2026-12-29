@@ -1,0 +1,16 @@
+# Python
+venv/
+__pycache__/
+*.pyc
+
+# Datasets and generated files (large, and not ours to redistribute)
+lmd_matched/
+lmd_matched_h5/
+clean_midi/
+blues_files/
+hardcore_blues/
+call_response_pairs/
+phrase_pairs_test/
+*.mid
+*.midi
+*.h5
