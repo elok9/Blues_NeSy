@@ -8,7 +8,13 @@ The datasets, generated MIDI and `venv` are not stored here. They stay on your c
 | --- | --- |
 | `blues.py` | Picks MIDI files by artists tagged as blues |
 | `hardcore.py` | Narrows them to specific blues subgenres, one file per song |
-| `extract_call_response_pairs.py` | Cuts songs into call and response pairs |
+| `extract_call_response_pairs.py` | Cuts every song into 4-bar blocks with all instruments (first version) |
+| `twelve_bar.py` | Finds 12-bar blues choruses in a song (used by the next script) |
+| `extract_melody_pairs.py` | Keeps 12-bar songs, finds the melody and cuts call and response pairs from it |
+
+To make the training pairs:
+
+    venv\Scripts\python extract_melody_pairs.py --input_dir hardcore_blues --output_dir melody_pairs
 
 ## The two branches
 

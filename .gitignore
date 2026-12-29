@@ -10,6 +10,7 @@ clean_midi/
 blues_files/
 hardcore_blues/
 call_response_pairs*/
+melody_pairs*/
 phrase_pairs_test/
 *.mid
 *.midi
