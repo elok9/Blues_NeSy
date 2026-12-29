@@ -22,11 +22,13 @@ Run:
 
 import argparse
 import csv
+import hashlib
+import math
 import sys
 from pathlib import Path
 
+import mido
 from tqdm import tqdm
-from music21 import converter, stream, meter, note, chord
 
 
 # ---------------------------------------------------------------------------
@@ -51,76 +53,155 @@ def parse_args():
 # 2. Find MIDI files (recursive, so nested layouts are fine)
 # ---------------------------------------------------------------------------
 def find_midi_files(root: Path, max_files: int):
-    files = sorted(p for p in root.rglob("*") if p.suffix.lower() in (".mid", ".midi"))
+    """
+    Return (files, n_duplicates). Files with identical contents are used once,
+    so the same file cannot end up in both training and test data.
+    """
+    files = []
+    seen = set()
+    n_duplicates = 0
+    for p in sorted(root.rglob("*")):
+        if p.suffix.lower() not in (".mid", ".midi"):
+            continue
+        digest = hashlib.md5(p.read_bytes()).hexdigest()
+        if digest in seen:
+            n_duplicates += 1
+            continue
+        seen.add(digest)
+        files.append(p)
     if max_files is not None and max_files > 0:
         files = files[:max_files]
-    return files
+    return files, n_duplicates
 
 
 # ---------------------------------------------------------------------------
-# 3. Basic validity checks
+# 3. Read a MIDI file and check it
 # ---------------------------------------------------------------------------
-def is_usable_score(score):
+def read_tracks(midi):
+    """Return each track as a list of (absolute_tick, message)."""
+    tracks = []
+    for track in midi.tracks:
+        tick = 0
+        events = []
+        for msg in track:
+            tick += msg.time
+            events.append((tick, msg))
+        tracks.append(events)
+    return tracks
+
+
+def is_note_on(msg):
+    return msg.type == "note_on" and msg.velocity > 0
+
+
+def is_note_off(msg):
+    return msg.type == "note_off" or (msg.type == "note_on" and msg.velocity == 0)
+
+
+def check_song(tracks):
     """
-    Return (ok, reason). Reject files that will produce bad phrase pairs:
+    Return (time_signature, reason). time_signature is None if the file would
+    produce bad phrase pairs:
       - more than one time signature (bar grid ambiguous)
-      - no pitched content at all
+      - no notes at all
+    A file that names no time signature is 4/4, as the MIDI standard says.
     """
-    time_sigs = score.recurse().getElementsByClass(meter.TimeSignature)
-    unique_ts = {(ts.numerator, ts.denominator) for ts in time_sigs}
-    if len(unique_ts) == 0:
-        return False, "no_time_signature"
+    messages = [msg for events in tracks for _, msg in events]
+    unique_ts = {(m.numerator, m.denominator) for m in messages
+                 if m.type == "time_signature"}
     if len(unique_ts) > 1:
-        return False, "multiple_time_signatures"
-
-    has_notes = any(len(part.recurse().notes) > 0 for part in score.parts)
-    if not has_notes:
-        return False, "no_notes"
-
-    return True, "ok"
+        return None, "multiple_time_signatures"
+    if not any(is_note_on(m) for m in messages):
+        return None, "no_notes"
+    return (unique_ts.pop() if unique_ts else (4, 4)), "ok"
 
 
 # ---------------------------------------------------------------------------
-# 4. Segment into fixed-length phrases, measured in bars (measures)
+# 4. Segment into fixed-length phrases, measured in bars
 # ---------------------------------------------------------------------------
-def segment_by_bars(score, bars_per_phrase: int):
+def segment_by_bars(tracks, ticks_per_beat: int, time_signature, bars_per_phrase: int):
     """
-    Yield (start_bar, end_bar, phrase_stream, n_notes).
+    Yield (start_bar, end_bar, phrase_midi, n_notes).
 
-    Phrases are sliced from a flattened stream using cumulative measure
-    offsets (in quarter-lengths), so part structure does not matter.
+    ticks_per_beat counts ticks in a quarter note, so a bar of n/d lasts
+    ticks_per_beat * 4 * n / d ticks.
     """
-    measures = list(score.recurse().getElementsByClass(stream.Measure))
-    if not measures:
-        return
+    numerator, denominator = time_signature
+    ticks_per_bar = ticks_per_beat * 4 * numerator / denominator
+    last_tick = max(tick for events in tracks for tick, msg in events
+                    if is_note_on(msg) or is_note_off(msg))
+    total_bars = math.ceil(last_tick / ticks_per_bar)
 
-    flat = score.flatten()
-
-    bar_offsets = []
-    running = 0.0
-    for m in measures:
-        bar_offsets.append(running)
-        running += m.duration.quarterLength
-    bar_offsets.append(running)  # sentinel end
-
-    total_bars = len(measures)
-    idx = 0
-    while idx + bars_per_phrase <= total_bars:
-        start_bar = idx
-        end_bar = idx + bars_per_phrase
-        start_q = bar_offsets[start_bar]
-        end_q = bar_offsets[end_bar]
-
-        phrase = flat.getElementsByOffset(
-            start_q,
-            end_q,
-            includeEndBoundary=False,
-            mustBeginInSpan=False,
-        ).notesAndRests
-
-        n_notes = sum(1 for el in phrase if isinstance(el, (note.Note, chord.Chord)))
+    for start_bar in range(0, total_bars - bars_per_phrase + 1, bars_per_phrase):
+        end_bar = start_bar + bars_per_phrase
+        phrase, n_notes = slice_song(
+            tracks, ticks_per_beat,
+            round(start_bar * ticks_per_bar), round(end_bar * ticks_per_bar))
         yield start_bar, end_bar, phrase, n_notes
-        idx += bars_per_phrase
+
+
+def slice_song(tracks, ticks_per_beat: int, start: int, end: int):
+    """
+    Copy the notes that begin in [start, end) into a new MIDI file.
+
+    Every note keeps its own start time, measured from the start of the phrase,
+    and its own track and channel, so chords and overlapping instruments still
+    sound together. Notes that ring past the end are shortened to stop there.
+    Settings made earlier in the song (tempo, instrument, volume, pitch bend)
+    are repeated at the start of the phrase.
+    """
+    phrase = mido.MidiFile(type=1, ticks_per_beat=ticks_per_beat)
+    n_notes = 0
+    for events in tracks:
+        settings = {}   # latest value of each setting before the phrase
+        out = []        # (tick, order, message); order: offs, settings, ons
+        sounding = {}   # (channel, pitch) -> start ticks, None if before phrase
+
+        for tick, msg in events:
+            if tick >= end and not is_note_off(msg):
+                continue
+            if is_note_on(msg):
+                inside = tick >= start
+                sounding.setdefault((msg.channel, msg.note), []).append(
+                    tick if inside else None)
+                if inside:
+                    out.append((tick - start, 2, msg))
+                    n_notes += 1
+            elif is_note_off(msg):
+                begun = sounding.get((msg.channel, msg.note))
+                if begun:
+                    note_start = begun.pop(0)
+                    if note_start is not None:
+                        off = max(min(tick, end), note_start + 1)
+                        out.append((off - start, 0, msg))
+            elif msg.type in ("sysex", "end_of_track"):
+                continue
+            elif tick < start:
+                key = (msg.type, getattr(msg, "channel", None),
+                       getattr(msg, "control", None), getattr(msg, "note", None))
+                settings.pop(key, None)
+                settings[key] = msg
+            else:
+                out.append((tick - start, 1, msg))
+
+        # Close notes that the song never switched off.
+        for (channel, pitch), begun in sounding.items():
+            for note_start in begun:
+                if note_start is not None:
+                    out.append((end - start, 0, mido.Message(
+                        "note_off", channel=channel, note=pitch)))
+
+        out = [(0, 1, msg) for msg in settings.values()] + out
+        out.sort(key=lambda e: e[:2])
+
+        track = mido.MidiTrack()
+        now = 0
+        for tick, _, msg in out:
+            track.append(msg.copy(time=tick - now))
+            now = tick
+        track.append(mido.MetaMessage("end_of_track", time=end - start - now))
+        phrase.tracks.append(track)
+    return phrase, n_notes
 
 
 # ---------------------------------------------------------------------------
@@ -134,7 +215,8 @@ def main():
     pairs_dir.mkdir(parents=True, exist_ok=True)
     manifest_path = output_dir / "manifest.csv"
 
-    midi_files = find_midi_files(input_dir, args.max_files)
+    midi_files, n_duplicates = find_midi_files(input_dir, args.max_files)
+    print(f"Ignored {n_duplicates} duplicate files.", file=sys.stderr)
     print(f"Found {len(midi_files)} MIDI files to process.", file=sys.stderr)
 
     rows = []
@@ -146,19 +228,21 @@ def main():
         # like hardcore_blues/<MSD_ID>/<MD5>.mid produce unique IDs.
         file_id = f"{midi_path.parent.name}_{midi_path.stem}"
         try:
-            score = converter.parse(str(midi_path))
+            midi = mido.MidiFile(str(midi_path), clip=True)
+            tracks = read_tracks(midi)
         except Exception as e:
             print(f"WARN: cannot parse {midi_path}: {type(e).__name__}: {e}",
                   file=sys.stderr)
             n_files_skipped += 1
             continue
 
-        ok, reason = is_usable_score(score)
-        if not ok:
+        time_signature, reason = check_song(tracks)
+        if time_signature is None:
             n_files_skipped += 1
             continue
 
-        phrases = list(segment_by_bars(score, args.bars_per_phrase))
+        phrases = list(segment_by_bars(
+            tracks, midi.ticks_per_beat, time_signature, args.bars_per_phrase))
         if len(phrases) < 2:
             n_files_skipped += 1
             continue
@@ -176,18 +260,11 @@ def main():
             if resp_notes < args.min_notes_per_phrase:
                 continue
 
-            call_stream = stream.Stream()
-            for el in call_phrase:
-                call_stream.append(el)
-            resp_stream = stream.Stream()
-            for el in resp_phrase:
-                resp_stream.append(el)
-
             call_mid = file_pair_dir / f"call_{pair_index:03d}.mid"
             resp_mid = file_pair_dir / f"response_{pair_index:03d}.mid"
             try:
-                call_stream.write("midi", fp=str(call_mid))
-                resp_stream.write("midi", fp=str(resp_mid))
+                call_phrase.save(str(call_mid))
+                resp_phrase.save(str(resp_mid))
             except Exception:
                 continue
 

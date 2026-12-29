@@ -3,7 +3,8 @@ filter_hardcore_blues.py
 
 Reads blues_manifest.csv, keeps only rows whose matched_artist_terms
 contain at least one hardcore blues subgenre tag, collapses to ONE MIDI
-file per MSD ID (first alphabetically), copies those MIDI files into a
+file per MSD ID (first alphabetically), drops files already used by another
+MSD ID, copies those MIDI files into a
 new folder, and writes hardcore_blues_manifest.csv.
 
 Run:  python filter_hardcore_blues.py
@@ -52,6 +53,15 @@ for r in hard_rows:
 hard_rows = list(by_id.values())
 
 print(f"Unique MSD IDs (after dedup)  : {len(hard_rows)}")
+
+# ---- Drop the same MIDI file listed under several MSD IDs ------------------
+# LMD file names are the MD5 of the contents, so equal names mean equal files.
+by_file = {}
+for r in sorted(hard_rows, key=lambda r: r["msd_id"]):
+    by_file.setdefault(r["midi_filename"], r)
+hard_rows = list(by_file.values())
+
+print(f"Unique MIDI files             : {len(hard_rows)}")
 
 # ---- Copy MIDI files and build new manifest --------------------------------
 DST_ROOT.mkdir(parents=True, exist_ok=True)
