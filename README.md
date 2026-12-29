@@ -14,6 +14,8 @@ The datasets, generated MIDI and `venv` are not stored here. They stay on your c
 | `melody_data.py` | Turns pairs into tokens, moves them to all 12 keys and splits them by song |
 | `lstm_model.py` | The neural network, and how it writes a response |
 | `train_baseline.py` | Trains the neural-only baseline and measures it |
+| `blues_rules.py` | The symbolic rules (chord, scale, leap, echo) and the strength dial |
+| `compare_strengths.py` | Answers the test calls at several strengths and measures what changes |
 
 To make the training pairs:
 
@@ -22,6 +24,10 @@ To make the training pairs:
 To train the neural-only baseline:
 
     venv\Scripts\python train_baseline.py --pairs_dir melody_pairs_large --output_dir baseline
+
+To compare the neural-only baseline (strength 0) with the rules at several strengths:
+
+    venv\Scripts\python compare_strengths.py --pairs_dir melody_pairs_large --model_dir baseline --output_dir strengths
 
 ## The two branches
 

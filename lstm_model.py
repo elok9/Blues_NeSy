@@ -10,7 +10,7 @@ import torch
 from torch import nn
 
 from melody_data import (ANSWER, END, FIRST_LENGTH, FIRST_PITCH, FIRST_POSITION,
-                         PAD, PHRASE_STEPS, START, VOCAB_SIZE, notes_to_tokens,
+                         LOWEST, PAD, PHRASE_STEPS, START, VOCAB_SIZE, notes_to_tokens,
                          tokens_to_notes)
 
 
@@ -58,20 +58,27 @@ def allowed_tokens(kind, last_step):
 
 
 @torch.no_grad()
-def generate_response(model, call, temperature=1.0, generator=None):
-    """Return a new response, as a list of notes, to a call."""
+def generate_response(model, call, temperature=1.0, generator=None, steering=None):
+    """
+    Return a new response, as a list of notes, to a call. `steering` holds the
+    symbolic rules (see blues_rules.py); without it the network is on its own.
+    """
     model.eval()
     prompt = torch.tensor([[START] + notes_to_tokens(call) + [ANSWER]])
     logits, state = model(prompt)
-    written, last_step = [], -1
+    written, last_step, last_pitch = [], -1, None
     while True:
         kind = ("position", "pitch", "length")[len(written) % 3]
         scores = logits[0, -1] / temperature
         scores[~allowed_tokens(kind, last_step)] = -torch.inf
+        if steering:
+            scores = steering.adjust(kind, scores, last_step, last_pitch)
         token = torch.multinomial(scores.softmax(0), 1, generator=generator).item()
         if token == END:
             return tokens_to_notes(written)
         written.append(token)
         if kind == "position":
             last_step = token - FIRST_POSITION
+        elif kind == "pitch":
+            last_pitch = token - FIRST_PITCH + LOWEST
         logits, state = model(torch.tensor([[token]]), state)

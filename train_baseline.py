@@ -28,16 +28,12 @@ from pathlib import Path
 import torch
 from torch import nn
 
+from blues_rules import BLUES_NOTES, DOMINANT_7TH, KEYS, ROOTS
 from lstm_model import ResponseLSTM, generate_response, save_model
 from melody_data import (ANSWER, FIRST_LENGTH, FIRST_PITCH, FIRST_POSITION,
                          KEY_SHIFTS, PAD, STEPS_PER_BAR, VOCAB_SIZE,
                          encode, fits, load_pairs, read_titles, snippets,
                          split_songs, write_notes)
-
-KEYS = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"]
-ROOTS = {"I": 0, "ii": 2, "IV": 5, "V": 7}
-DOMINANT_7TH = (0, 4, 7, 10)
-BLUES_NOTES = {0, 2, 3, 4, 5, 6, 7, 9, 10}     # blues and mixolydian scales
 
 
 def parse_args():

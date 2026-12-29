@@ -25,3 +25,4 @@ jobs:
       - run: python extract_call_response_pairs.py --help
       - run: python extract_melody_pairs.py --help
       - run: python train_baseline.py --help
+      - run: python compare_strengths.py --help
