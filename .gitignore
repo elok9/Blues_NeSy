@@ -11,6 +11,9 @@ blues_files/
 hardcore_blues/
 call_response_pairs*/
 melody_pairs*/
+
+# Trained models and results
+baseline*/
 phrase_pairs_test/
 *.mid
 *.midi

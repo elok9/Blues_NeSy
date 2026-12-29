@@ -11,10 +11,17 @@ The datasets, generated MIDI and `venv` are not stored here. They stay on your c
 | `extract_call_response_pairs.py` | Cuts every song into 4-bar blocks with all instruments (first version) |
 | `twelve_bar.py` | Finds 12-bar blues choruses in a song (used by the next script) |
 | `extract_melody_pairs.py` | Keeps 12-bar songs, finds the melody and cuts call and response pairs from it |
+| `melody_data.py` | Turns pairs into tokens, moves them to all 12 keys and splits them by song |
+| `lstm_model.py` | The neural network, and how it writes a response |
+| `train_baseline.py` | Trains the neural-only baseline and measures it |
 
 To make the training pairs:
 
-    venv\Scripts\python extract_melody_pairs.py --input_dir hardcore_blues --output_dir melody_pairs
+    venv\Scripts\python extract_melody_pairs.py --input_dir blues_files --output_dir melody_pairs_large
+
+To train the neural-only baseline:
+
+    venv\Scripts\python train_baseline.py --pairs_dir melody_pairs_large --output_dir baseline
 
 ## The two branches
 
